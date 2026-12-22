@@ -286,6 +286,14 @@ async function run(body: string, prof: Partial<IsolationProfile> = {}, extra: Pa
 /** Low tier runs without cgroup outside production; with a delegated parent it gets one. */
 const cg = (): Partial<SandboxRunnerOptions> => (cgroupProbe.ok ? { cgroupParent } : {});
 
+// CI's degraded-mode step sets this so that step cannot silently get a cgroup
+// (and so stop testing the no-cgroup path).
+if (process.env.WASLA_EXPECT_NO_CGROUP === '1' && cgroupProbe.ok) {
+  throw new Error('WASLA_EXPECT_NO_CGROUP=1 but a cgroup parent is usable: the degraded-mode step would not test RLIMIT_DATA');
+}
+
+const WORKER_PROGRAM = `const {Worker}=require('worker_threads');const w=new Worker('require("worker_threads").parentPort.postMessage(21*2)',{eval:true});w.on('message',m=>{process.stdout.write(JSON.stringify(m));process.exit(0)})`;
+
 // The no-cgroup (RLIMIT_DATA) mode needs the interpreter's measured
 // baseline: a once-per-process runner startup cost that the entry point
 // awaits before listening (SandboxExecutor.ready). Paid here, not by the
@@ -325,13 +333,34 @@ describe.runIf(works)('sandbox runner: seccomp is loaded and enforced', () => {
     expect(r.output).toEqual({ alg: 1 /* EPERM */, vsock: 1 /* EPERM */, unix: 'ok', inet: 'ok' });
   });
 
-  it('keeps threads working (clone3 falls back to the checked clone)', async () => {
-    const r = await run(
-      `const {Worker}=require('worker_threads');const w=new Worker('require("worker_threads").parentPort.postMessage(21*2)',{eval:true});w.on('message',m=>{process.stdout.write(JSON.stringify(m));process.exit(0)})`,
-      {},
-      cg(),
-    );
+  // With a cgroup, memory.max counts pages used, so a worker thread fits the
+  // profile's budget. CI's default test step requires the cgroup
+  // (WASLA_REQUIRE_CGROUP=1), so this always runs there.
+  it.runIf(cgroupProbe.ok)('keeps threads working (clone3 falls back to the checked clone)', async () => {
+    const r = await run(WORKER_PROGRAM, {}, cg());
     expect(r).toMatchObject({ ok: true, output: 42 });
+    expect(r.facts).toMatchObject({ memory: { mode: 'cgroup' } });
+  });
+
+  // Degraded mode (no cgroup, development only; tools#51). RLIMIT_DATA counts
+  // reserved address space, and every V8 isolate reserves its own CodeRange
+  // (Node 26.15.1: ~520 MiB more per worker, measured). memoryMb + the
+  // single-isolate baseline therefore cannot hold a worker at the default
+  // budget: the run must fail closed and say why, not hang and not pass.
+  // CI runs this in its own step without cgroup delegation.
+  it.runIf(!cgroupProbe.ok)('without a cgroup, a worker thread at the default budget fails closed under RLIMIT_DATA', async () => {
+    const r = await run(WORKER_PROGRAM, {}, {});
+    expect(r.ok).toBe(false);
+    expect(r.facts).toMatchObject({ memory: { mode: 'rlimit-data' } });
+    expect(r.detail).toMatch(/Failed to reserve virtual memory for CodeRange|out of memory/);
+  });
+
+  it.runIf(!cgroupProbe.ok)('without a cgroup, the same worker runs when the profile budgets its isolate (threads are not blocked by seccomp)', async () => {
+    const single = await run(`process.stdout.write('42')`, {}, {});
+    expect(single).toMatchObject({ ok: true, output: 42 });
+    const r = await run(WORKER_PROGRAM, { memoryMb: 1024 }, {});
+    expect(r).toMatchObject({ ok: true, output: 42 });
+    expect(r.facts).toMatchObject({ memory: { mode: 'rlimit-data' } });
   });
 
   it('refuses a medium-risk tool when no cgroup is usable, and production without delegation', async () => {
