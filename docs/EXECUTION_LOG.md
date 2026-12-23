@@ -3,6 +3,33 @@
 Newest first. Every entry links the PR and the CI run it was verified by.
 Earlier history (PR #1–#18) is in the git log; this log starts with the VM work.
 
+## 2026-12-23 — degraded no-cgroup mode: worker threads fail closed, and CI now tests that mode (tools#51)
+
+- **Finding (FACT, main `8f256ed`, Node 26.15.1, kernel 6.1.155).** `runner-hardening` › "keeps threads working" passed in
+  CI and failed on a host without cgroup delegation. CI's test step always delegates a cgroup, so the RLIMIT_DATA path
+  (development only, low tier) was never run there.
+- **Cause (FACT, measured).** RLIMIT_DATA counts reserved address space, and every V8 isolate reserves its own CodeRange.
+  Smallest `prlimit --data` that works: start 568 MiB, one worker 1088, two workers 1618. The run's limit is
+  `memoryMb` (256) + the single-isolate baseline (576), so the worker aborted with "Failed to reserve virtual memory for
+  CodeRange". `facts.memory.mode` was `rlimit-data`. The run failed closed: no hang and no false success.
+- **Change (no isolation lowered).**
+  - The thread test runs only with a cgroup. In CI that is always the case, because `WASLA_REQUIRE_CGROUP=1`.
+  - Two degraded-mode tests:
+    - At the default budget, a worker fails closed with the OOM detail.
+    - A single-thread run and a worker with `memoryMb: 1024` succeed. This shows seccomp does not block threads, and
+      that the budget is what fails.
+  - New CI step "Runner hardening in the degraded no-cgroup mode" inside the existing required job, so no required
+    contexts change. `WASLA_EXPECT_NO_CGROUP=1` fails the file if a cgroup is usable.
+  - Docs: `INFRA_REQUIREMENTS.md`, `TOOL_PLANE.md`.
+- **Local evidence.**
+  - CI-like host (bubblewrap, delegated `wasla/{runner,runs}`, `WASLA_REQUIRE_SANDBOX/CGROUP/IO=1`): 572 pass, 0 fail,
+    39 skip (S3 15, KVM 19, degraded-only 2, other conditional).
+  - No cgroup (`WASLA_REQUIRE_SANDBOX=1`): 556 pass, 0 fail, 55 skip.
+  - The guard throws when `WASLA_EXPECT_NO_CGROUP=1` meets a usable cgroup.
+- **Not changed.** Production and medium+ tiers still refuse to run without a cgroup. The RLIMIT_DATA formula is unchanged.
+- **Open (owner/reviewer).** Should the degraded mode budget extra isolates, or refuse threaded tools up front?
+  tools#51 stays open for that decision.
+
 ## 2026-12-19 — the runner client never follows a redirect (follow-up to #43)
 
 - **Finding (FACT, measured on Node 26.15.0).** `runnerClient` (`src/runner/client.ts`) called `fetch` with the default

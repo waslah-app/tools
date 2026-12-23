@@ -95,6 +95,16 @@ jobs:
         run: |
           echo $$ | sudo tee /sys/fs/cgroup/wasla/runner/cgroup.procs
           npm test
+      - name: Runner hardening in the degraded no-cgroup mode (RLIMIT_DATA, tools#51)
+        # The step above always has a delegated cgroup, so it never exercises
+        # the development-only RLIMIT_DATA path. This step runs the same file
+        # with no cgroup parent (this shell is not moved into wasla/runner);
+        # WASLA_EXPECT_NO_CGROUP=1 fails the file if a cgroup turns out to be
+        # usable, so the degraded path cannot silently stop being tested.
+        env:
+          WASLA_REQUIRE_SANDBOX: "1"
+          WASLA_EXPECT_NO_CGROUP: "1"
+        run: npx vitest run tests/runner-hardening.test.ts
       - name: Manifest fuzzing (deep run, fixed seed + per-run seed)
         # The default test step runs 400 cases per property; this step runs
         # 20000 on the fixed seed (reproducible) and 5000 on a seed derived

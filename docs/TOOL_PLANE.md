@@ -135,7 +135,7 @@ discovered ──source-identified──▶ scanning ──scan──▶ accepte
 حدود cgroup تعني `memory.max` و`memory.swap.max=0` و`pids.max` و`cpu.max`، و`io.max` حين يُفوَّض متحكّم `io` (الشهادة
 تحمل `io: true|false`؛ `RUNNER_REQUIRE_IO_LIMITS=1` يجعله إلزامياً). `memoryMb` لا يُفرض بدقّة إلا بـ`memory.max`؛
 بديل `RLIMIT_DATA` بلا cgroup تقريب لكل عملية يُسمح به لـlow خارج الإنتاج فقط، ويُسجَّل في `facts.memory`
-(`mode` و`limitBytes` و`interpreterBaselineBytes`). الكتابة إلى `/tmp` و`/workspace` (tmpfs) ذاكرة يحدّها
+(`mode` و`limitBytes` و`interpreterBaselineBytes`). كل خيط عامل (worker thread) معزول V8 جديد يحجز CodeRange خاصًّا به، نحو 520 MiB إضافية لكل عامل على Node 26.15.1 (مقيس). لذلك تفشل الأداة متعددة الخيوط في هذا الوضع عند الميزانية الافتراضية فشلًا مغلقًا برسالة نفاد ذاكرة، بينما تعمل تحت `memory.max`. الوضعان مختبران في CI بخطوتين منفصلتين (tools#51). الكتابة إلى `/tmp` و`/workspace` (tmpfs) ذاكرة يحدّها
 `memory.max`، لا `io.max`.
 
 الـrunner الذي لا يستطيع الفرض **يرفض**، ولا تراجع إلى حدّ أضعف: `critical` مرفوضة في كل runner هنا حتى
