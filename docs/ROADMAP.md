@@ -22,7 +22,8 @@ see [`EXECUTION_LOG.md`](EXECUTION_LOG.md) for dates, PRs and CI runs.
 
 | Item | Notes | Label |
 | --- | --- | --- |
-| Per-consumer scoped client credentials, OpenAPI for control plane and runners, consumer contract for Core/products | consumers call the control plane only, never a runner | NOT VERIFIED |
+| Per-consumer scoped client credentials | `src/scopes.ts`, `tests/scoped-credentials.test.ts` (2026-12-24); no consumer has a credential yet: issuing one is an owner action | VERIFIED (tests) |
+| OpenAPI for control plane and runners, consumer contract for Core/products | consumers call the control plane only, never a runner | NOT VERIFIED |
 | Production KVM host for the VM runner; Firecracker jailer | external infrastructure, owner decision (`INFRA_REQUIREMENTS.md` §4) | BLOCKED (resource) |
 | Core audit ingestion of tool-plane audit entries (anchor the chain head outside this host) | no Core endpoint exists | BLOCKED (cross-repo) |
 | WORM bucket on the production provider, writer credential, retention values; a read-only auditor credential with ListBucket | owner actions (`EVIDENCE_STORAGE.md` §5, §7, §8); wiring is done and tested against a local gateway only | BLOCKED (owner) |
