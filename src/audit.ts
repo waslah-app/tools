@@ -60,11 +60,13 @@ export type AuditOutcome = 'accepted' | 'refused' | 'completed' | 'failed';
 /** Who acted, as far as the plane can tell. Never contains credential material. */
 export interface AuditActor {
   /** `core-principal` when Core verified a session; otherwise the plane credential role. */
-  kind: 'core-principal' | 'admin-token' | 'evidence-token' | 'system';
+  kind: 'core-principal' | 'admin-token' | 'evidence-token' | 'consumer-token' | 'system';
   principalId?: string;
   sessionId?: string;
   serviceName?: string | null;
   roles?: string[];
+  /** Name of the scoped consumer credential (src/scopes.ts) the request came through. Never the token. */
+  consumer?: string;
 }
 
 export interface AuditEntry {

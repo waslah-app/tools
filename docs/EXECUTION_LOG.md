@@ -3,6 +3,36 @@
 Newest first. Every entry links the PR and the CI run it was verified by.
 Earlier history (PR #1–#18) is in the git log; this log starts with the VM work.
 
+## 2026-12-24 — per-consumer scoped client credentials
+
+- **Why.** The only HTTP credentials were the admin bearer, which can do everything, and the evidence bearer, which
+  can only post evidence. A consumer such as Core or a product would have had to hold the admin bearer.
+- **Change.**
+  - `src/scopes.ts`: named consumer bearers, each with an explicit list of scopes. `ROUTE_SCOPES` maps 10 routes to 8
+    scopes. Any other route is admin-only: registration, transitions, evidence, audit, the kill switch, store health,
+    and every route not listed. Those answer 403 `SCOPE_NOT_GRANTED`.
+  - The plane refuses to start on any of these: a token under 32 characters, a token equal to any other credential,
+    a duplicate name, an unknown or repeated scope, or an empty scope list.
+  - `TOOL_PLANE_CONSUMERS` is JSON holding names and scopes only. Each token comes from
+    `TOOL_PLANE_CONSUMER_TOKEN_<NAME>`, and a `token` key in the JSON is refused. All consumer tokens are compared
+    on every request.
+  - The audit actor records the consumer name (`consumer-token`, or `core-principal` plus `consumer`), never the token.
+  - Core identity, `runAuthorization`, `toolAccess` and the KVM requirement for critical tools are unchanged.
+- **Evidence.**
+  - `tests/scoped-credentials.test.ts`: 43 pass.
+    - Ten admin-only and unknown routes return 403 for a consumer holding every scope.
+    - Nine scoped routes return 403 to a `tools:read`-only consumer.
+    - On all ten scoped routes, a consumer holding the scope gets the same status and code as the admin.
+    - Nine bad configurations refuse to start, and the env cases pass.
+  - Mutation: disabling the scope check fails 18 of them.
+  - `npm run typecheck` passes.
+  - Locally (Node 20, no cgroup), the full suite has one failure, `runner-hardening` › "without a cgroup… fails closed
+    under RLIMIT_DATA". It fails identically on `main` `3225f56`, because the measured budgets are for Node 26.
+- **Not done.**
+  - No consumer credential has been issued. Issuing one is an owner action.
+  - The OpenAPI document is still NOT VERIFIED.
+  - Nothing deployed.
+
 ## 2026-12-23 — degraded no-cgroup mode: worker threads fail closed, and CI now tests that mode (tools#51)
 
 - **Finding (FACT, main `8f256ed`, Node 26.15.1, kernel 6.1.155).** `runner-hardening` › "keeps threads working" passed in
