@@ -22,7 +22,7 @@ for (const m of server.matchAll(/const (\w+) = \/\^(.+?)\$\/\.exec\(path\)/g)) {
   named.set(m[1]!, m[2]!.split('\\/').join('/').split('([^/]+)').join('{}'));
 }
 
-interface Route { method: string; path: string; ok: string }
+interface Route { method: string; path: string; ok: string; owned: boolean }
 function serverRoutes(): Route[] {
   const lines = server.split('\n');
   const starts: Array<{ i: number; method: string; path: string }> = [];
@@ -35,7 +35,7 @@ function serverRoutes(): Route[] {
   return starts.map((s, n) => {
     const block = lines.slice(s.i, starts[n + 1]?.i ?? s.i + 60).join('\n');
     const ok = /json\(res, (2\d\d)/.exec(block)?.[1] ?? '';
-    return { method: s.method, path: s.path, ok };
+    return { method: s.method, path: s.path, ok, owned: /\bown(Plan|Run|Approval)\(/.test(block) };
   });
 }
 
@@ -94,5 +94,14 @@ describe('OpenAPI parity with src/server.ts', () => {
   it('every grantable scope is reachable through some documented operation', () => {
     const used = new Set(Object.values(doc.paths).flatMap((ops) => Object.values(ops).map((o) => o['x-required-scope']).filter(Boolean)));
     expect([...CONSUMER_SCOPES].filter((s) => !used.has(s))).toEqual([]);
+  });
+
+  it('the operations that resolve an owned id are exactly the ones documenting 404 (tools#55)', () => {
+    const owned = serverRoutes().filter((r) => r.owned).map((r) => `${r.method} ${r.path}`).sort();
+    expect(owned.length).toBeGreaterThanOrEqual(5);
+    const with404 = Object.entries(doc.paths)
+      .flatMap(([p, ops]) => Object.entries(ops).filter(([, op]) => '404' in op.responses).map(([m]) => `${m.toUpperCase()} ${p.replace(/\{[^}]+\}/g, '{}')}`))
+      .sort();
+    expect(with404).toEqual(owned);
   });
 });

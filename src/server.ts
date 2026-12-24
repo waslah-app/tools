@@ -55,7 +55,7 @@ import { SnapshotStore, StoreError, type PlaneSnapshot } from './store.js';
 import { runnerClient, runnerUrlTransportGap } from './runner/client.js';
 import { correlationIdOf } from './runner/http.js';
 import { AuditError, AuditLog, type AuditAction, type AuditActor, type AuditEntry, type AuditFs, type AuditInput } from './audit.js';
-import { ApprovalStore, ControlError, KillSwitch, inputsDigestOf, isKillSwitchState, DEFAULT_APPROVAL_TTL_MS, MAX_APPROVAL_TTL_MS, type ApprovalStatus } from './control.js';
+import { ApprovalStore, ControlError, KillSwitch, inputsDigestOf, isKillSwitchState, DEFAULT_APPROVAL_TTL_MS, MAX_APPROVAL_TTL_MS, type ApprovalRecord, type ApprovalStatus } from './control.js';
 import type { RiskClass, RunRecord } from './contracts.js';
 import {
   IdentityUnavailable,
@@ -297,6 +297,13 @@ export function createToolPlane(options: ServerOptions) {
     throw new Error('evidenceToken must differ from adminToken');
   }
   const consumers = options.consumers ?? [];
+  // 53-N1: every plan has an owner, the credential that made it ('admin' or
+  // 'consumer:<name>'). Runs and approvals belong to their plan's owner. A
+  // consumer bearer sees and acts on its own plans only; anything else gets
+  // the answer a nonexistent id gets, so it cannot even learn the id exists.
+  // The admin bearer is unchanged. Plans live in memory, and so does this map:
+  // after a restart, a plan with no recorded owner is visible to the admin only.
+  const planOwner = new Map<string, string>();
   validateConsumers(consumers, [options.adminToken, options.evidenceToken, options.runnerToken]);
   const nowIso = () => (options.now ?? (() => new Date()))().toISOString();
 
@@ -630,6 +637,29 @@ export function createToolPlane(options: ServerOptions) {
     return { kind: role === 'admin' ? 'admin-token' : 'evidence-token' };
   }
 
+  type Role = NonNullable<ReturnType<typeof roleOf>>;
+  function ownerKey(role: Role): string {
+    return typeof role === 'object' ? `consumer:${role.name}` : 'admin';
+  }
+  /** True for the admin bearer, and for a consumer on a plan it made. */
+  function owns(role: Role, planId: string): boolean {
+    return typeof role !== 'object' || planOwner.get(planId) === ownerKey(role);
+  }
+  /** The plan if `role` may act on it; otherwise exactly the error a nonexistent plan gives. */
+  function ownPlan(role: Role, planId: string): void {
+    if (!owns(role, planId)) throw new Error(`unknown plan ${planId}`);
+  }
+  function ownRun(role: Role, runId: string): RunRecord {
+    const run = orchestrator.getRun(runId);
+    if (!owns(role, run.planId)) throw new Error(`unknown run ${runId}`);
+    return run;
+  }
+  function ownApproval(role: Role, id: string): ApprovalRecord {
+    const approval = approvals.get(id);
+    if (!owns(role, approval.planId)) throw new ControlError(`unknown approval ${id}`, 404, 'UNKNOWN_APPROVAL');
+    return approval;
+  }
+
   function correlationOf(req: IncomingMessage, res: ServerResponse): string {
     const raw = req.headers['x-correlation-id'];
     const correlationId = raw === undefined ? randomUUID() : correlationIdOf(raw);
@@ -955,6 +985,7 @@ export function createToolPlane(options: ServerOptions) {
       if (req.method === 'POST' && path === '/v1/plans') {
         const task = (await readBody(req, maxBody)) as TaskSpec;
         const plan = orchestrator.plan(task);
+        planOwner.set(plan.id, ownerKey(role));
         return json(res, 201, { plan });
       }
 
@@ -962,6 +993,7 @@ export function createToolPlane(options: ServerOptions) {
       if (req.method === 'POST' && runStart) {
         const correlationId = correlationOf(req, res);
         const planId = decodeURIComponent(runStart[1]!);
+        ownPlan(role, planId);
         if (killSwitch.engaged) {
           record({ action: 'run.refused', outcome: 'refused', actor: { kind: 'admin-token' }, subject: planId, correlationId, detail: { code: 'KILL_SWITCH_ENGAGED', reason: killSwitch.state().reason } });
           throw new HttpError(`kill switch engaged: ${killSwitch.state().reason}`, 423, 'KILL_SWITCH_ENGAGED');
@@ -995,7 +1027,7 @@ export function createToolPlane(options: ServerOptions) {
         const runId = decodeURIComponent(runCancel[1]!);
         const body = await readBody(req, maxBody);
         const reason = reasonOf(body);
-        const target = orchestrator.getRun(runId);
+        const target = ownRun(role, runId);
         let by: RunInitiator | undefined;
         if (options.coreIdentity) {
           // The initiator may cancel its own run; anyone else needs tools.approve.
@@ -1022,7 +1054,7 @@ export function createToolPlane(options: ServerOptions) {
 
       const runGet = /^\/v1\/runs\/([^/]+)$/.exec(path);
       if (req.method === 'GET' && runGet) {
-        return json(res, 200, { run: orchestrator.getRun(decodeURIComponent(runGet[1]!)) });
+        return json(res, 200, { run: ownRun(role, decodeURIComponent(runGet[1]!)) });
       }
 
       if (req.method === 'GET' && path === '/v1/capabilities') {
@@ -1105,6 +1137,7 @@ export function createToolPlane(options: ServerOptions) {
         const correlationId = correlationOf(req, res);
         const body = (await readBody(req, maxBody)) as { planId?: unknown; ttlMs?: unknown };
         if (typeof body.planId !== 'string') throw new HttpError('planId is required', 400, 'INVALID_REQUEST');
+        ownPlan(role, body.planId);
         if (killSwitch.engaged) {
           record({ action: 'approval.requested', outcome: 'refused', actor: { kind: 'admin-token' }, subject: body.planId, correlationId, detail: { code: 'KILL_SWITCH_ENGAGED' } });
           throw new HttpError(`kill switch engaged: ${killSwitch.state().reason}`, 423, 'KILL_SWITCH_ENGAGED');
@@ -1144,18 +1177,20 @@ export function createToolPlane(options: ServerOptions) {
         const status = url.searchParams.get('status') ?? undefined;
         const planId = url.searchParams.get('planId') ?? undefined;
         const list = approvals.list({ ...(status ? { status: status as ApprovalStatus } : {}), ...(planId ? { planId } : {}) });
-        return json(res, 200, { count: list.length, approvals: list });
+        const mine = list.filter((approval) => owns(role, approval.planId));
+        return json(res, 200, { count: mine.length, approvals: mine });
       }
 
       const approvalGet = /^\/v1\/approvals\/([^/]+)$/.exec(path);
       if (req.method === 'GET' && approvalGet) {
-        return json(res, 200, { approval: approvals.get(decodeURIComponent(approvalGet[1]!)) });
+        return json(res, 200, { approval: ownApproval(role, decodeURIComponent(approvalGet[1]!)) });
       }
 
       const approvalDecision = /^\/v1\/approvals\/([^/]+)\/decision$/.exec(path);
       if (req.method === 'POST' && approvalDecision) {
         const correlationId = correlationOf(req, res);
         const id = decodeURIComponent(approvalDecision[1]!);
+        ownApproval(role, id);
         const body = (await readBody(req, maxBody)) as { decision?: unknown; reason?: unknown };
         if (body.decision !== 'grant' && body.decision !== 'deny') throw new HttpError('decision must be "grant" or "deny"', 400, 'INVALID_DECISION');
         if (killSwitch.engaged && body.decision === 'grant') {
@@ -1218,7 +1253,7 @@ export function createToolPlane(options: ServerOptions) {
       }
       const known = error as Error & { code?: string };
       const status =
-        known.code === 'UNKNOWN_TOOL' || known.code === 'UNKNOWN_EVIDENCE' || known.code === 'unknown plan'
+        known.code === 'UNKNOWN_TOOL' || known.code === 'UNKNOWN_EVIDENCE' || /^unknown (plan|run) /.test(known.message ?? '')
           ? 404
           : known.code === 'INVALID_MANIFEST'
             ? 422
@@ -1227,7 +1262,9 @@ export function createToolPlane(options: ServerOptions) {
               : known.code === 'PLAN_LIMIT' || known.code === 'RUN_LIMIT'
                 ? 503
                 : 400;
-      return json(res, status, { error: known.code ?? 'bad_request', message: known.message });
+      const unknownId = /^unknown (plan|run) /.exec(known.message ?? '');
+      const code = known.code ?? (unknownId ? `UNKNOWN_${unknownId[1]!.toUpperCase()}` : 'bad_request');
+      return json(res, status, { error: code, message: known.message });
     }
   };
 

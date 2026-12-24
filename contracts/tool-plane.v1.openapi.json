@@ -208,7 +208,7 @@
     "/v1/evidence": {
       "post": {
         "operationId": "postEvidence",
-        "summary": "Post machine evidence (scan, install, healthcheck\u2026) from the ingestion pipeline.",
+        "summary": "Post machine evidence (scan, install, healthcheck…) from the ingestion pipeline.",
         "security": [
           {
             "evidenceBearer": []
@@ -436,6 +436,16 @@
           },
           "413": {
             "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "UNKNOWN_PLAN: the id does not exist or belongs to another owner (a consumer bearer sees only its own plans, runs and approvals; the answer is the same in both cases).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "x-required-scope": "runs:start"
@@ -490,6 +500,16 @@
           },
           "429": {
             "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "UNKNOWN_RUN: the id does not exist or belongs to another owner (a consumer bearer sees only its own plans, runs and approvals; the answer is the same in both cases).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "x-required-scope": "runs:read"
@@ -563,6 +583,16 @@
           },
           "413": {
             "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "UNKNOWN_RUN: the id does not exist or belongs to another owner (a consumer bearer sees only its own plans, runs and approvals; the answer is the same in both cases).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "x-required-scope": "runs:cancel"
@@ -814,6 +844,16 @@
           },
           "413": {
             "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "UNKNOWN_PLAN: planId does not exist or belongs to another owner (a consumer bearer sees only its own plans; the answer is the same in both cases).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "x-required-scope": "approvals:request"
@@ -912,6 +952,16 @@
           },
           "429": {
             "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "UNKNOWN_APPROVAL: the id does not exist or belongs to another owner (a consumer bearer sees only its own plans, runs and approvals; the answer is the same in both cases).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "x-required-scope": "approvals:read"
@@ -985,6 +1035,16 @@
           },
           "413": {
             "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "UNKNOWN_APPROVAL: the id does not exist or belongs to another owner (a consumer bearer sees only its own plans, runs and approvals; the answer is the same in both cases).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "x-required-scope": "approvals:decide"
@@ -1047,7 +1107,7 @@
       "consumerBearer": {
         "type": "http",
         "scheme": "bearer",
-        "description": "A consumer credential (TOOL_PLANE_CONSUMERS + TOOL_PLANE_CONSUMER_TOKEN_<NAME>). It reaches only the operations whose x-required-scope it was granted; anything else answers 403 SCOPE_NOT_GRANTED. Operations with x-required-scope null are admin-only. It does not replace the Core session. Reads are not filtered by owner (review note 53-N1): do not issue a read scope to a product until the owner decides."
+        "description": "A consumer credential (TOOL_PLANE_CONSUMERS + TOOL_PLANE_CONSUMER_TOKEN_<NAME>). It reaches only the operations whose x-required-scope it was granted; anything else answers 403 SCOPE_NOT_GRANTED. Operations with x-required-scope null are admin-only. It does not replace the Core session. Access is owner-scoped (tools#55, review note 53-N1): a consumer sees and acts only on plans it made and their runs and approvals; another owner's id answers 404 like a nonexistent one, and GET /v1/approvals is filtered to the owner. Issuing any scope to a product still awaits the owner's decision."
       }
     },
     "parameters": {

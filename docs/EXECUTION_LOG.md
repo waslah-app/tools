@@ -28,6 +28,49 @@ Earlier history (PR #1–#18) is in the git log; this log starts with the VM wor
   - Two new tests compare these with `requiredScope()` in `src/scopes.ts` and check that every grantable scope is reachable. The suite now passes 8 of 8.
   - Three more mutations each fail it: a wrong scope, a scope granted on an admin-only route, and a dropped scope.
   - The `consumerBearer` description carries review note 53-N1: reads are not filtered by owner, so no product may get a read scope before the owner decides.
+- **Update after tools#55 merged (2026-12-24, review note 54-N2).**
+  - The `consumerBearer` text above about unfiltered reads was true before #55 and is now wrong. The document now says access is owner-scoped, and that issuing any scope to a product still awaits the owner.
+  - Six operations resolve an owned id: `POST /v1/plans/{planId}/runs`, `GET /v1/runs/{runId}`, `POST /v1/runs/{runId}/cancel`, `POST /v1/approvals`, `GET /v1/approvals/{approvalId}` and `POST /v1/approvals/{approvalId}/decision`. Each now documents 404 `UNKNOWN_PLAN`, `UNKNOWN_RUN` or `UNKNOWN_APPROVAL`.
+  - A new test reads which server blocks call `ownPlan`, `ownRun` or `ownApproval`, and requires the documented 404 set to equal it. It caught `POST /v1/approvals` (unknown `planId` → 404), which the first draft missed. The suite passes 9 of 9.
+  - Two mutations each fail it: dropping one 404, and adding a 404 to an unowned route.
+  - This check is still textual (54-N1, LOW): it reads the source, not a route table exported by the server.
+
+## 2026-12-24 — consumer access limited to the owner (review note 53-N1)
+
+- **Finding (skyosv10-art, MEDIUM).**
+  - `GET /v1/runs/:id` returned any run by id, and `GET /v1/approvals` listed every approval. Nothing filtered by owner.
+  - So a `market` consumer with `runs:read` could read a run started by Core, inputs and evidence included.
+- **Change (`src/server.ts`).**
+  - Every plan records its owner: the credential that made it, either `admin` or `consumer:<name>`. Runs and approvals belong to their plan's owner.
+  - With a consumer bearer, each of these is refused for another owner's object:
+    - `GET /v1/runs/:id` and `POST /v1/runs/:id/cancel`;
+    - `POST /v1/plans/:id/runs`;
+    - `POST /v1/approvals`;
+    - `GET /v1/approvals/:id` and `POST /v1/approvals/:id/decision`.
+
+    The answer is the one a nonexistent id gets, so the id is not disclosed.
+  - The `GET /v1/approvals` list is filtered to the owner's approvals.
+  - The admin bearer is unchanged.
+  - The ownership map lives in memory like the plans. After a restart, a plan with no recorded owner is admin-only (fail-closed).
+- **Bug fixed on the way.** The error map compared `known.code === 'unknown plan'`, but the orchestrator never sets that code. Unknown runs and plans therefore answered 400 `bad_request`. They now answer 404 `UNKNOWN_RUN` / `UNKNOWN_PLAN`.
+- **Evidence.**
+  - `tests/consumer-ownership.test.ts` (7) runs over real HTTP with two consumers, `market` (A) and `trust` (B):
+    - A made a plan, an approval and a run.
+    - B is refused on every route above, and A's approval stays `pending` after B's attempt.
+    - An admin-made plan is invisible to consumers.
+  - On main's `src/server.ts`, 6 of the 7 fail; the setup case passes. With the change, all 7 pass.
+  - Identifiers from one recorded run of the scenario:
+    - plan `plan-afa03b4a-a9cb-46f9-9426-92e7b234560e`
+    - run `run-8c1a0249-067b-492e-8c94-c837efd3851d`
+    - approval `approval-81872518-9472-44a1-bf0e-19e42eb8c512`
+
+    B got 404 on each.
+  - The full local suite has only the RLIMIT_DATA runner-hardening failure, which fails the same way locally on main.
+- **Not done.**
+  - No consumer credential was issued.
+  - Giving a product a read scope still waits for the owner's decision.
+  - The OpenAPI document (tools#54) will list `UNKNOWN_RUN`, `UNKNOWN_PLAN` and the 404s once both PRs merge.
+
 ## 2026-12-24 — per-consumer scoped client credentials
 
 - **Why.** The only HTTP credentials were the admin bearer, which can do everything, and the evidence bearer, which
