@@ -3,6 +3,26 @@
 Newest first. Every entry links the PR and the CI run it was verified by.
 Earlier history (PR #1–#18) is in the git log; this log starts with the VM work.
 
+## 2026-12-24 — OpenAPI document for the control plane, with a parity test
+
+- **Change.**
+  - `contracts/tool-plane.v1.openapi.json` (OpenAPI 3.1), read from `src/server.ts` at `3225f56`. It documents:
+    - 19 operations;
+    - the `adminBearer` and `evidenceBearer` schemes;
+    - the optional `x-wasla-core-session` header on the routes that call Core;
+    - `x-correlation-id`;
+    - the error body `{error, message}`.
+  - The error set is open. `x-known-codes` lists the 20 `HttpError` codes.
+- **Evidence.**
+  - `tests/openapi-parity.test.ts` passes 6 of 6. Both directions are checked for route and method. It also checks the
+    success status, that every `/v1` route needs a bearer, and that the `HttpError` codes match exactly.
+  - Five mutations of the document each fail the test: a dropped route, an invented route, a wrong success status,
+    an open `/v1` route, and an invented code.
+- **Not covered.**
+  - Request and response bodies are typed as plain objects; field-level schemas are NOT VERIFIED.
+  - The runner HTTP API is not covered.
+  - Consumer scopes (tools#53) are not in the document yet. Once both PRs merge, the scopes will be added and tested.
+
 ## 2026-12-23 — degraded no-cgroup mode: worker threads fail closed, and CI now tests that mode (tools#51)
 
 - **Finding (FACT, main `8f256ed`, Node 26.15.1, kernel 6.1.155).** `runner-hardening` › "keeps threads working" passed in
