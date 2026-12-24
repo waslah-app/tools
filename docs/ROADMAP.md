@@ -23,6 +23,7 @@ see [`EXECUTION_LOG.md`](EXECUTION_LOG.md) for dates, PRs and CI runs.
 | Item | Notes | Label |
 | --- | --- | --- |
 | Per-consumer scoped client credentials | `src/scopes.ts`, `tests/scoped-credentials.test.ts` (2026-12-24); no consumer has a credential yet: issuing one is an owner action | VERIFIED (tests) |
+| Owner-scoped consumer access (review note 53-N1): a consumer sees and acts on its own plans, runs and approvals only; another owner's id answers like a nonexistent one (404). Unknown run/plan now 404 `UNKNOWN_RUN`/`UNKNOWN_PLAN` instead of 400 `bad_request` (2026-12-24) | `tests/consumer-ownership.test.ts` | VERIFIED (tests): 6 of 7 fail on main; no consumer credential issued; issuing a read scope to a product still awaits the owner's decision |
 | OpenAPI for control plane and runners, consumer contract for Core/products | consumers call the control plane only, never a runner | NOT VERIFIED |
 | Production KVM host for the VM runner; Firecracker jailer | external infrastructure, owner decision (`INFRA_REQUIREMENTS.md` §4) | BLOCKED (resource) |
 | Core audit ingestion of tool-plane audit entries (anchor the chain head outside this host) | no Core endpoint exists | BLOCKED (cross-repo) |
