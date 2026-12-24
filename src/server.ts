@@ -50,6 +50,7 @@ import { Orchestrator, type Executor, type RunnerCapabilities } from './orchestr
 import { isolationProfile } from './policy.js';
 import { planInstall, supportedKinds } from './adapters/index.js';
 import { manifestProblems } from './validate.js';
+import { consumersFromEnv, requiredScope, validateConsumers, type ConsumerCredential } from './scopes.js';
 import { SnapshotStore, StoreError, type PlaneSnapshot } from './store.js';
 import { runnerClient, runnerUrlTransportGap } from './runner/client.js';
 import { correlationIdOf } from './runner/http.js';
@@ -86,6 +87,11 @@ export interface ServerOptions {
    * is an unauthenticated write surface.
    */
   adminToken: string;
+  /**
+   * Per-consumer scoped bearers (`src/scopes.ts`). Each reaches only the routes its
+   * scopes name; admin-only routes answer 403 `SCOPE_NOT_GRANTED`.
+   */
+  consumers?: ConsumerCredential[];
   /** Directory holding `state.json`; when set, state survives a restart. */
   stateDir?: string;
   /** Humans allowed to justify `operator` transitions. */
@@ -290,6 +296,8 @@ export function createToolPlane(options: ServerOptions) {
   if (options.evidenceToken && options.evidenceToken === options.adminToken) {
     throw new Error('evidenceToken must differ from adminToken');
   }
+  const consumers = options.consumers ?? [];
+  validateConsumers(consumers, [options.adminToken, options.evidenceToken, options.runnerToken]);
   const nowIso = () => (options.now ?? (() => new Date()))().toISOString();
 
   const store = options.stateDir ? new SnapshotStore(`${options.stateDir}/state.json`, options.faults?.beforeSnapshotSave) : null;
@@ -602,18 +610,23 @@ export function createToolPlane(options: ServerOptions) {
     return auth?.startsWith('Bearer ') ? auth.slice(7) : undefined;
   }
 
-  function roleOf(req: IncomingMessage): 'admin' | 'evidence' | null {
+  function roleOf(req: IncomingMessage): 'admin' | 'evidence' | ConsumerCredential | null {
     const given = tokenOf(req);
     if (sameToken(given, options.adminToken)) return 'admin';
     if (options.evidenceToken && sameToken(given, options.evidenceToken)) return 'evidence';
-    return null;
+    // Every consumer token is compared, so the time taken does not tell which one matched.
+    let match: ConsumerCredential | null = null;
+    for (const c of consumers) if (sameToken(given, c.token)) match = c;
+    return match;
   }
 
 
-  function actorOf(role: 'admin' | 'evidence', initiator?: RunInitiator): AuditActor {
+  function actorOf(role: 'admin' | 'evidence' | ConsumerCredential, initiator?: RunInitiator): AuditActor {
+    const via = typeof role === 'object' ? { consumer: role.name } : {};
     if (initiator) {
-      return { kind: 'core-principal', principalId: initiator.principalId, sessionId: initiator.sessionId, serviceName: initiator.serviceName, roles: [...initiator.roles] };
+      return { kind: 'core-principal', principalId: initiator.principalId, sessionId: initiator.sessionId, serviceName: initiator.serviceName, roles: [...initiator.roles], ...via };
     }
+    if (typeof role === 'object') return { kind: 'consumer-token', consumer: role.name };
     return { kind: role === 'admin' ? 'admin-token' : 'evidence-token' };
   }
 
@@ -807,6 +820,12 @@ export function createToolPlane(options: ServerOptions) {
       const evidenceOnlyRoute = req.method === 'POST' && path === '/v1/evidence';
       if (role === 'evidence' && !evidenceOnlyRoute) {
         throw new HttpError('this token may only post evidence', 403, 'FORBIDDEN');
+      }
+      if (typeof role === 'object') {
+        const scope = requiredScope(req.method ?? '', path);
+        if (!scope || !role.scopes.includes(scope)) {
+          throw new HttpError(scope ? `consumer ${role.name} lacks scope ${scope}` : 'this route is admin-only', 403, 'SCOPE_NOT_GRANTED');
+        }
       }
       if (req.method !== 'GET' && !/^application\/json\b/i.test(req.headers['content-type'] ?? '')) {
         throw new HttpError('content-type must be application/json', 415, 'UNSUPPORTED_MEDIA_TYPE');
@@ -1314,6 +1333,7 @@ if (isMain) {
       ...(roles && roles.length > 0 ? { allowedRoles: roles } : {}),
     },
     adminToken: process.env.TOOL_PLANE_TOKEN,
+    consumers: consumersFromEnv(process.env),
     runnerUrl: process.env.RUNNER_URL,
     runnerToken: process.env.RUNNER_TOKEN,
     stateDir: process.env.STATE_DIR,

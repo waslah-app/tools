@@ -43,6 +43,11 @@
         "security": [
           {
             "adminBearer": []
+          },
+          {
+            "consumerBearer": [
+              "tools:read"
+            ]
           }
         ],
         "parameters": [
@@ -73,7 +78,8 @@
           "429": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "x-required-scope": "tools:read"
       },
       "post": {
         "operationId": "registerTool",
@@ -127,7 +133,8 @@
           "413": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "x-required-scope": null
       }
     },
     "/v1/tools/{toolId}/transition": {
@@ -194,7 +201,8 @@
           "413": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "x-required-scope": null
       }
     },
     "/v1/evidence": {
@@ -253,7 +261,8 @@
           "413": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "x-required-scope": null
       }
     },
     "/v1/audit": {
@@ -293,7 +302,8 @@
           "429": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "x-required-scope": null
       }
     },
     "/v1/plans": {
@@ -303,6 +313,11 @@
         "security": [
           {
             "adminBearer": []
+          },
+          {
+            "consumerBearer": [
+              "plans:create"
+            ]
           }
         ],
         "parameters": [
@@ -349,7 +364,8 @@
           "413": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "x-required-scope": "plans:create"
       }
     },
     "/v1/plans/{planId}/runs": {
@@ -359,6 +375,11 @@
         "security": [
           {
             "adminBearer": []
+          },
+          {
+            "consumerBearer": [
+              "runs:start"
+            ]
           }
         ],
         "parameters": [
@@ -416,7 +437,8 @@
           "413": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "x-required-scope": "runs:start"
       }
     },
     "/v1/runs/{runId}": {
@@ -426,6 +448,11 @@
         "security": [
           {
             "adminBearer": []
+          },
+          {
+            "consumerBearer": [
+              "runs:read"
+            ]
           }
         ],
         "parameters": [
@@ -464,7 +491,8 @@
           "429": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "x-required-scope": "runs:read"
       }
     },
     "/v1/runs/{runId}/cancel": {
@@ -474,6 +502,11 @@
         "security": [
           {
             "adminBearer": []
+          },
+          {
+            "consumerBearer": [
+              "runs:cancel"
+            ]
           }
         ],
         "parameters": [
@@ -531,7 +564,8 @@
           "413": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "x-required-scope": "runs:cancel"
       }
     },
     "/v1/capabilities": {
@@ -541,6 +575,11 @@
         "security": [
           {
             "adminBearer": []
+          },
+          {
+            "consumerBearer": [
+              "tools:read"
+            ]
           }
         ],
         "parameters": [
@@ -571,7 +610,8 @@
           "429": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "x-required-scope": "tools:read"
       }
     },
     "/v1/evidence-store/health": {
@@ -611,7 +651,8 @@
           "429": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "x-required-scope": null
       }
     },
     "/v1/kill-switch": {
@@ -651,7 +692,8 @@
           "429": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "x-required-scope": null
       },
       "post": {
         "operationId": "setKillSwitch",
@@ -708,7 +750,8 @@
           "413": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "x-required-scope": null
       }
     },
     "/v1/approvals": {
@@ -718,6 +761,11 @@
         "security": [
           {
             "adminBearer": []
+          },
+          {
+            "consumerBearer": [
+              "approvals:request"
+            ]
           }
         ],
         "parameters": [
@@ -767,7 +815,8 @@
           "413": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "x-required-scope": "approvals:request"
       },
       "get": {
         "operationId": "listApprovals",
@@ -775,6 +824,11 @@
         "security": [
           {
             "adminBearer": []
+          },
+          {
+            "consumerBearer": [
+              "approvals:read"
+            ]
           }
         ],
         "parameters": [
@@ -805,7 +859,8 @@
           "429": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "x-required-scope": "approvals:read"
       }
     },
     "/v1/approvals/{approvalId}": {
@@ -815,6 +870,11 @@
         "security": [
           {
             "adminBearer": []
+          },
+          {
+            "consumerBearer": [
+              "approvals:read"
+            ]
           }
         ],
         "parameters": [
@@ -853,7 +913,8 @@
           "429": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "x-required-scope": "approvals:read"
       }
     },
     "/v1/approvals/{approvalId}/decision": {
@@ -863,6 +924,11 @@
         "security": [
           {
             "adminBearer": []
+          },
+          {
+            "consumerBearer": [
+              "approvals:decide"
+            ]
           }
         ],
         "parameters": [
@@ -920,7 +986,8 @@
           "413": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "x-required-scope": "approvals:decide"
       }
     },
     "/v1/audit-log": {
@@ -960,7 +1027,8 @@
           "429": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "x-required-scope": null
       }
     }
   },
@@ -975,6 +1043,11 @@
         "type": "http",
         "scheme": "bearer",
         "description": "EVIDENCE_TOKEN. POST /v1/evidence only; any other route answers 403 FORBIDDEN."
+      },
+      "consumerBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "A consumer credential (TOOL_PLANE_CONSUMERS + TOOL_PLANE_CONSUMER_TOKEN_<NAME>). It reaches only the operations whose x-required-scope it was granted; anything else answers 403 SCOPE_NOT_GRANTED. Operations with x-required-scope null are admin-only. It does not replace the Core session. Reads are not filtered by owner (review note 53-N1): do not issue a read scope to a product until the owner decides."
       }
     },
     "parameters": {
@@ -1043,6 +1116,7 @@
           "PAYLOAD_TOO_LARGE",
           "RATE_LIMITED",
           "RUN_NOT_RUNNING",
+          "SCOPE_NOT_GRANTED",
           "UNAUTHORIZED",
           "UNSUPPORTED_MEDIA_TYPE"
         ]

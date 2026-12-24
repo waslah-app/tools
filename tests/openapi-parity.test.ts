@@ -7,11 +7,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { CONSUMER_SCOPES, requiredScope } from '../src/scopes.js';
 
 const root = new URL('..', import.meta.url).pathname;
 const server = readFileSync(join(root, 'src/server.ts'), 'utf8');
 const doc = JSON.parse(readFileSync(join(root, 'contracts/tool-plane.v1.openapi.json'), 'utf8')) as {
-  paths: Record<string, Record<string, { responses: Record<string, unknown>; security: unknown[]; parameters?: Array<{ $ref?: string }> }>>;
+  paths: Record<string, Record<string, { responses: Record<string, unknown>; security: Array<Record<string, string[]>>; 'x-required-scope'?: string | null; parameters?: Array<{ $ref?: string }> }>>;
   components: { schemas: { Error: { 'x-known-codes': string[] } } };
 };
 
@@ -76,5 +77,22 @@ describe('OpenAPI parity with src/server.ts', () => {
     const codes = [...new Set([...server.matchAll(/HttpError\([^;]*?, \d{3}, '([A-Z_]+)'/g)].map((m) => m[1]!))].sort();
     expect(codes.length).toBeGreaterThan(10);
     expect([...doc.components.schemas.Error['x-known-codes']].sort()).toEqual(codes);
+  });
+
+  it('each operation documents exactly the consumer scope src/scopes.ts requires (null = admin-only)', () => {
+    for (const [p, ops] of Object.entries(doc.paths)) {
+      for (const [m, op] of Object.entries(ops)) {
+        const want = requiredScope(m.toUpperCase(), p.replace(/\{[^}]+\}/g, 'x1'));
+        const consumer = op.security.find((s) => 'consumerBearer' in s);
+        if (p === '/healthz') { expect(want).toBeNull(); continue; }
+        expect(op['x-required-scope'], `${m} ${p}`).toBe(want);
+        expect(consumer?.consumerBearer ?? null, `${m} ${p}`).toEqual(want ? [want] : null);
+      }
+    }
+  });
+
+  it('every grantable scope is reachable through some documented operation', () => {
+    const used = new Set(Object.values(doc.paths).flatMap((ops) => Object.values(ops).map((o) => o['x-required-scope']).filter(Boolean)));
+    expect([...CONSUMER_SCOPES].filter((s) => !used.has(s))).toEqual([]);
   });
 });
