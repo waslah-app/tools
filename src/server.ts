@@ -26,18 +26,21 @@
  *    control-plane routes, and every decision on them — granted or refused —
  *    is appended to the hash-chained audit log (`audit.ts`).
  *
- * Control routes:
+ * Control routes. "admin" is the admin bearer; "consumer `x`" is a consumer
+ * bearer granted scope `x` (`src/scopes.ts`, `ROUTE_SCOPES`). A consumer sees
+ * and acts only on plans it made and their runs and approvals; another owner's
+ * id answers 404 like a nonexistent one (tools#55).
  *
  * | Route | Who | Effect |
  * | --- | --- | --- |
- * | `GET /v1/capabilities` | admin token | per-tier executability, approvals, kill switch, Core and runner status |
- * | `POST /v1/plans/:id/runs[?wait=false]` | + Core `tools.execute` | starts a run (202 with `wait=false`) |
- * | `POST /v1/runs/:id/cancel` | + run initiator with `tools.execute`, or `tools.approve` | aborts a running run |
- * | `POST /v1/approvals` | + Core `tools.execute` | requests approval for a plan's gated tools |
- * | `POST /v1/approvals/:id/decision` | + Core `tools.approve`, not the requester | grants or denies |
- * | `GET /v1/approvals[/:id]` | admin token | reads approvals |
- * | `GET /v1/kill-switch`, `POST /v1/kill-switch` | engage: admin token; release: + Core `tools.approve` | latch for the plane and its runners |
- * | `GET /v1/audit-log` | admin token | audit entries and the chain head to anchor |
+ * | `GET /v1/capabilities` | admin, or consumer `tools:read` | per-tier executability, approvals, kill switch, Core and runner status |
+ * | `POST /v1/plans/:id/runs[?wait=false]` | admin, or consumer `runs:start`; + Core `tools.execute` | starts a run (202 with `wait=false`) |
+ * | `POST /v1/runs/:id/cancel` | admin, or consumer `runs:cancel`; + run initiator with `tools.execute`, or `tools.approve` | aborts a running run |
+ * | `POST /v1/approvals` | admin, or consumer `approvals:request`; + Core `tools.execute` | requests approval for a plan's gated tools |
+ * | `POST /v1/approvals/:id/decision` | admin, or consumer `approvals:decide`; + Core `tools.approve`, not the requester | grants or denies |
+ * | `GET /v1/approvals[/:id]` | admin, or consumer `approvals:read` (list filtered to the owner) | reads approvals |
+ * | `GET /v1/kill-switch`, `POST /v1/kill-switch` | admin only; release also needs Core `tools.approve` | latch for the plane and its runners |
+ * | `GET /v1/audit-log` | admin only | audit entries and the chain head to anchor |
  */
 
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
