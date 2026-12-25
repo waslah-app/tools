@@ -3,6 +3,38 @@
 Newest first. Every entry links the PR and the CI run it was verified by.
 Earlier history (PR #1–#18) is in the git log; this log starts with the VM work.
 
+## 2026-12-24 — OpenAPI document for the control plane, with a parity test
+
+- **Change.**
+  - `contracts/tool-plane.v1.openapi.json` (OpenAPI 3.1), read from `src/server.ts` at `3225f56`. It documents:
+    - 19 operations;
+    - the `adminBearer` and `evidenceBearer` schemes;
+    - the optional `x-wasla-core-session` header on the routes that call Core;
+    - `x-correlation-id`;
+    - the error body `{error, message}`.
+  - The error set is open. `x-known-codes` lists the 20 `HttpError` codes.
+- **Evidence.**
+  - `tests/openapi-parity.test.ts` passes 6 of 6. Both directions are checked for route and method. It also checks the
+    success status, that every `/v1` route needs a bearer, and that the `HttpError` codes match exactly.
+  - Five mutations of the document each fail the test: a dropped route, an invented route, a wrong success status,
+    an open `/v1` route, and an invented code.
+- **Not covered.**
+  - Request and response bodies are typed as plain objects; field-level schemas are NOT VERIFIED.
+  - The runner HTTP API is not covered.
+  - Field-level body schemas stay NOT VERIFIED.
+- **Update after tools#53 merged (2026-12-24).**
+  - Merging main into this branch made the parity test fail on `SCOPE_NOT_GRANTED`, a new code from #53. The test caught real drift.
+  - The document now lists that code, a `consumerBearer` scheme, and `x-required-scope` on every `/v1` operation (null = admin-only).
+  - Two new tests compare these with `requiredScope()` in `src/scopes.ts` and check that every grantable scope is reachable. The suite now passes 8 of 8.
+  - Three more mutations each fail it: a wrong scope, a scope granted on an admin-only route, and a dropped scope.
+  - The `consumerBearer` description carries review note 53-N1: reads are not filtered by owner, so no product may get a read scope before the owner decides.
+- **Update after tools#55 merged (2026-12-24, review note 54-N2).**
+  - The `consumerBearer` text above about unfiltered reads was true before #55 and is now wrong. The document now says access is owner-scoped, and that issuing any scope to a product still awaits the owner.
+  - Six operations resolve an owned id: `POST /v1/plans/{planId}/runs`, `GET /v1/runs/{runId}`, `POST /v1/runs/{runId}/cancel`, `POST /v1/approvals`, `GET /v1/approvals/{approvalId}` and `POST /v1/approvals/{approvalId}/decision`. Each now documents 404 `UNKNOWN_PLAN`, `UNKNOWN_RUN` or `UNKNOWN_APPROVAL`.
+  - A new test reads which server blocks call `ownPlan`, `ownRun` or `ownApproval`, and requires the documented 404 set to equal it. It caught `POST /v1/approvals` (unknown `planId` → 404), which the first draft missed. The suite passes 9 of 9.
+  - Two mutations each fail it: dropping one 404, and adding a 404 to an unowned route.
+  - This check is still textual (54-N1, LOW): it reads the source, not a route table exported by the server.
+
 ## 2026-12-24 — consumer access limited to the owner (review note 53-N1)
 
 - **Finding (skyosv10-art, MEDIUM).**
