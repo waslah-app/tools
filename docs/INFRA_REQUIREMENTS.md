@@ -128,3 +128,10 @@ the silent default.
 | Durable `STATE_DIR` on a local disk with `fsync` | audit log, kill-switch state and approvals live there; a broken audit chain stops the plane from starting; production refuses to start without it |
 | Runner in production posture (`NODE_ENV=production` or `RUNNER_PRODUCTION=1`) | a production plane checks the runner's capabilities before each dispatch and refuses a runner that is not in production posture or lacks the tier's boundary |
 | Network path control plane → runner only | the runner port must not be reachable from tools or the internet |
+
+### Network position of the control plane and rate limiting (review note 54-I3, 2026-12-25)
+
+- **What is documented.** No file in this repository fixes where the control plane sits: no compose file, ingress, proxy configuration or trusted-proxy setting exists. Nothing is deployed (no production host). So whether it runs behind a reverse proxy is **not decided**. The listener sees only the TCP peer address.
+- **Why it mattered.** The per-minute window (`requestsPerMinute`, default 120) was keyed by `req.socket.remoteAddress`. Behind any proxy, or a Core gateway calling for several products, every request has the same peer address, so one consumer that ran out returned 429 to all consumers and to the admin.
+- **Now.** The window is keyed by the authenticated credential: `token:admin`, `token:evidence` or `consumer:<name>`. A request with no valid bearer is keyed by its socket address (`addr:…`) and never shares a window with a credential. This is correct with or without a proxy, so it does not depend on the topology decision.
+- **Deliberately not done.** `X-Forwarded-For` is not read. Trusting it needs an explicitly configured trusted proxy. Without one, any caller could set the header and pick its own window. If a proxy is chosen, unauthenticated floods share one address window behind it. They then throttle each other but not authenticated callers. A trusted-proxy option is a separate decision.

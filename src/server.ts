@@ -10,7 +10,9 @@
  * port):
  *  - every `/v1` route requires the bearer token, compared in constant time;
  *  - request bodies are capped (default 256 KiB) and must be JSON;
- *  - each client is rate-limited per minute;
+ *  - each credential is rate-limited per minute (a request with no valid
+ *    bearer: per socket address), so consumers behind one proxy do not share
+ *    a window (54-I3);
  *  - machine evidence (scan/install/healthcheck/execution) cannot be posted
  *    over HTTP at all: it is produced by the ingestion pipeline, so a caller
  *    cannot hand itself a `verified` install record;
@@ -838,12 +840,16 @@ export function createToolPlane(options: ServerOptions) {
         return json(res, 200, { ok: true, at: nowIso(), kinds: supportedKinds() });
       }
 
-      const client = req.socket.remoteAddress ?? 'unknown';
+      // 54-I3: the window is keyed by the authenticated credential, so behind a
+      // reverse proxy (every request from one address) one consumer that runs
+      // out does not block another. A request with no valid bearer is keyed by
+      // its socket address and never shares a window with a credential.
+      const role = roleOf(req);
+      const client = role === null ? `addr:${req.socket.remoteAddress ?? 'unknown'}` : typeof role === 'object' ? `consumer:${role.name}` : `token:${role}`;
       if (rateLimited(client)) {
         throw new HttpError('too many requests', 429, 'RATE_LIMITED', { 'retry-after': '60' });
       }
       if (!path.startsWith('/v1/')) return json(res, 404, { error: 'not_found', path });
-      const role = roleOf(req);
       if (!role) {
         throw new HttpError('missing or invalid bearer token', 401, 'UNAUTHORIZED', { 'www-authenticate': 'Bearer' });
       }
