@@ -3,6 +3,19 @@
 Newest first. Every entry links the PR and the CI run it was verified by.
 Earlier history (PR #1–#18) is in the git log; this log starts with the VM work.
 
+## 2026-12-25 — rate limit keyed by credential, not by socket address (review note 54-I3)
+
+- **Finding (skyosv10-art, LOW, hypothesis).** `rateLimited(req.socket.remoteAddress)`: behind a reverse proxy every consumer shares one window, so one consumer that runs out blocks the others.
+- **Topology.** Not documented anywhere in the repository, and nothing is deployed. The new note in `docs/INFRA_REQUIREMENTS.md` §5 says so, and explains why the fix does not depend on it.
+- **Change (`src/server.ts`).** The bearer is resolved before the limit check. The window key is `token:admin`, `token:evidence`, `consumer:<name>`, or `addr:<socket address>` when there is no valid bearer. The status codes and their order are unchanged: 429 first, then 404 or 401. `X-Forwarded-For` is not read (no trusted proxy is configured).
+- **Evidence.** `tests/rate-limit-per-credential.test.ts` (3), real HTTP, every request from 127.0.0.1 (the proxy situation):
+  - A gets `200,200,200,429,429`, then B and the admin each get 200.
+  - B also runs out after its own 3.
+  - Invalid bearers get `401,401,401,429,429`, then A still gets 200.
+  - On main's `src/server.ts`, the first and third fail; the second passes on both, as a control. With the change, 3/3.
+  - `tests/server.test.ts` (13, including the existing 429 test) passes.
+- **Not done.** A trusted-proxy option for unauthenticated traffic. The deployment topology stays an owner decision.
+
 ## 2026-12-25 — route table comment in `src/server.ts` names consumer scopes (review note 54-I2)
 
 - **Finding (skyosv10-art, LOW).** The header table in `src/server.ts` said `GET /v1/approvals[/:id]` needs the admin token. Since tools#53 a consumer with `approvals:read` can call it too, and since tools#55 the list is filtered to the owner.
