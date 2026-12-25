@@ -3,6 +3,12 @@
 Newest first. Every entry links the PR and the CI run it was verified by.
 Earlier history (PR #1–#18) is in the git log; this log starts with the VM work.
 
+## 2026-12-25 — route table comment in `src/server.ts` names consumer scopes (review note 54-I2)
+
+- **Finding (skyosv10-art, LOW).** The header table in `src/server.ts` said `GET /v1/approvals[/:id]` needs the admin token. Since tools#53 a consumer with `approvals:read` can call it too, and since tools#55 the list is filtered to the owner.
+- **Change.** Comment only. The table's "Who" column now names the consumer scope for each of the control routes, from `ROUTE_SCOPES` in `src/scopes.ts`, and the ownership rule. The kill switch and audit log stay admin-only, as in code. No behaviour change.
+- **Evidence.** `typecheck`, `check:docs` and `tests/openapi-parity.test.ts` (9/9) pass. The diff touches comment lines only.
+
 ## 2026-12-24 — OpenAPI document for the control plane, with a parity test
 
 - **Change.**
