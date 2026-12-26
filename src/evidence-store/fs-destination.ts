@@ -20,7 +20,7 @@
  */
 
 import { constants as fsc } from 'node:fs';
-import { link, lstat, mkdir, open, readFile, statfs, unlink } from 'node:fs/promises';
+import { link, lstat, mkdir, open, statfs, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import {
@@ -83,6 +83,21 @@ export class FsEvidenceDestination implements EvidenceDestination {
     };
   }
 
+  /**
+   * tmp/ is where bytes sit before link(2): it must be a real directory (not a symlink), private
+   * (no group/other bits) and owned by the writer. mkdir's mode is ignored for a pre-existing dir.
+   */
+  private async ensurePrivateTmp(): Promise<string> {
+    const tmpDir = join(this.root, 'tmp');
+    await mkdir(tmpDir, { recursive: true, mode: 0o700 });
+    const st = await lstat(tmpDir);
+    const uid = process.getuid?.();
+    if (!st.isDirectory() || st.isSymbolicLink()) throw new Error('tmp/ is not a directory');
+    if ((st.mode & 0o077) !== 0) throw new Error(`tmp/ mode ${(st.mode & 0o777).toString(8)} is not private`);
+    if (uid !== undefined && st.uid !== uid) throw new Error(`tmp/ owner ${st.uid} is not the writer uid`);
+    return tmpDir;
+  }
+
   /** Reads without following a symlink at the final component. */
   private async readExisting(path: string): Promise<Buffer | null> {
     let handle;
@@ -111,9 +126,8 @@ export class FsEvidenceDestination implements EvidenceDestination {
           : this.receipt(object.digest, 'conflict', `bytes under ${key} hash to ${sha256Digest(existing)}; not overwritten`);
       }
       const dir = join(this.root, key.slice(0, key.lastIndexOf('/')));
-      const tmpDir = join(this.root, 'tmp');
       await mkdir(dir, { recursive: true, mode: 0o700 });
-      await mkdir(tmpDir, { recursive: true, mode: 0o700 });
+      const tmpDir = await this.ensurePrivateTmp();
       const tmp = join(tmpDir, `${digestHex(object.digest)}.${randomUUID()}`);
       const handle = await open(tmp, 'wx', 0o600);
       try {
@@ -176,17 +190,22 @@ export class FsEvidenceDestination implements EvidenceDestination {
     }
     if (checks.every((c) => c.ok)) {
       try {
-        await mkdir(join(this.root, 'tmp'), { recursive: true, mode: 0o700 });
-        const probe = join(this.root, 'tmp', `health.${randomUUID()}`);
-        const handle = await open(probe, 'wx', 0o600);
+        const probe = join(await this.ensurePrivateTmp(), `health.${randomUUID()}`);
+        // CodeQL js/file-system-race #3: write, fsync and read back through ONE descriptor
+        // (O_EXCL|O_NOFOLLOW); the path is never re-opened, so a swapped file cannot be read.
+        const handle = await open(probe, fsc.O_RDWR | fsc.O_CREAT | fsc.O_EXCL | fsc.O_NOFOLLOW, 0o600);
+        let ok = false;
         try {
-          await handle.writeFile('probe');
+          const want = Buffer.from('probe');
+          await handle.write(want, 0, want.length, 0);
           await handle.sync();
+          const got = Buffer.alloc(want.length + 1);
+          const { bytesRead } = await handle.read(got, 0, got.length, 0);
+          ok = bytesRead === want.length && got.subarray(0, bytesRead).equals(want);
         } finally {
           await handle.close();
+          await unlink(probe);
         }
-        const ok = (await readFile(probe, 'utf8')) === 'probe';
-        await unlink(probe);
         add('write probe (tmp/, fsync, read back)', ok);
       } catch (error) {
         add('write probe (tmp/, fsync, read back)', false, safeError(error));
