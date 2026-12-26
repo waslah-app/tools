@@ -3,6 +3,14 @@
 Newest first. Every entry links the PR and the CI run it was verified by.
 Earlier history (PR #1–#18) is in the git log; this log starts with the VM work.
 
+## 2026-12-27 — tool artifact in the guest is root:TOOL_GID 0550 (CodeQL py/overly-permissive-file #8)
+
+- **Finding.** CodeQL #8 at `guest/rootfs/agent.py` `run()`: the reviewed artifact was written to `/run/tool/<name>` and set `0o555`, readable by every uid in the guest. The tool runs as `TOOL_UID/TOOL_GID` (65534) after `setgroups([])`, so world read is not needed. Low: exposure of the artifact's bytes, not of secrets.
+- **Change.** One `O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW` descriptor (mode 0600) writes the bytes, then `fchown(0, TOOL_GID)` and `fchmod(0o550)` on the same descriptor. The digest is still measured after the write, from the path, before the tool starts.
+- **Image.** `guest/IMAGE.json` `rootfs.files.agent` re-pinned to the new `agent.py`. The `rootfs.sha256` is re-pinned from the reproducible CI build in the next commit (same procedure as 243cf95), and the job's rebuild step checks that two builds are identical.
+- **Evidence.** `tests/runner-firecracker.kvm.test.ts`: the `facts` tool stats its own artifact inside a real microVM and must see `{mode: 0o550, uid: 0, gid: 65534, writable: false}`. It runs only in the `vm isolation (KVM, Firecracker microVM)` job; it was not run locally (no KVM, no mksquashfs here).
+- **Not done.** The alert closes only with the CodeQL analysis of main after merge; no dismissal.
+
 ## 2026-12-26 — evidence-store health probe reads back from its own descriptor; private tmp/ enforced (CodeQL js/file-system-race #3)
 
 - **Finding.** CodeQL #3 at `src/evidence-store/fs-destination.ts` `health()`: the write probe was written through a handle, closed, then re-read by path with `readFile`. A path swapped in between would let the health signal read another file. Also `mkdir(tmp, { mode: 0o700 })` does not apply the mode to a `tmp/` that already exists, and `tmp/` (where `put()` stages bytes before `link(2)`) was never checked.
@@ -17,7 +25,7 @@ Earlier history (PR #1–#18) is in the git log; this log starts with the VM wor
 - **Change.** The key and the bytes come from one `openSync` descriptor (`fstatSync`, `readFileSync(fd)`). The key adds `dev`, link count and `ctime`. The descriptor is re-checked after the read; if anything changed, the probe throws (reported as `assets-missing … unreadable`, fail-closed) and caches nothing. `sha256FileAsync` (re-measured for every run) is unchanged.
 - **Evidence.** `tests/runner-probe-digest.test.ts` (3): correct digest and cache hit; a file rewritten during the measurement is refused and not cached; a path renamed over during the measurement is refused, and the next probe measures the new file. 3/3 on five consecutive runs. Mutation: with the post-read check removed, 2 of 3 fail. `typecheck` and `check:docs` pass. Full `vitest run` locally: 578 passed, 98 skipped. `runner-hardening`, `runner-sandbox` and one `runner-resources` case fail locally on main too (the sandbox's `RLIMIT_DATA`), so they are environmental, not this change. CI is the reference.
 - **Limit.** A same-size in-place rewrite inside one coarse kernel timestamp tick is not visible to `fstat`. The pinned-digest comparison and the per-run re-measurement still apply.
-- **Not done.** CodeQL #8 (`guest/rootfs/agent.py` `chmod 0o555`) changes the pinned rootfs digest, and needs a guest image rebuild and re-pin verified on the KVM runner. Separate PR.
+- **Not done.** CodeQL #8 (`guest/rootfs/agent.py` `chmod 0o555`) changes the pinned rootfs digest, and needs a guest image rebuild and re-pin verified on the KVM runner. Separate PR (2026-12-27 entry above).
 
 ## 2026-12-25 — rate limit keyed by credential, not by socket address (review note 54-I3)
 
