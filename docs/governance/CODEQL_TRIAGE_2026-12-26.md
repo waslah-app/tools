@@ -47,3 +47,16 @@
 | [6](https://github.com/waslah-app/tools/security/code-scanning/6) | `js/indirect-command-line-injection` | `src/runner/cgroup.ts:93` | إيجابي كاذب | `cgroup.ts` يستدعي `spawn` بمصفوفة وسائط ونصّ `sh -c` ثابت؛ القيم تُمرَّر وسائط موضعية (`"$1"`) لا تُدمج في نصّ الأمر، والبيئة `PATH` فقط. لا حقن. |
 | [7](https://github.com/waslah-app/tools/security/code-scanning/7) | `js/indirect-command-line-injection` | `src/runner/vm/firecracker.ts:530` | إيجابي كاذب | `firecracker.ts:530` كذلك: `spawn` بمصفوفة وسائط ونصّ صدفة ثابت، والقيم عبر `"$@"`؛ لا تفسير لها كشيفرة صدفة. |
 | [8](https://github.com/waslah-app/tools/security/code-scanning/8) | `py/overly-permissive-file` | `guest/rootfs/agent.py:337` | حقيقي | `guest/rootfs/agent.py` يضبط `0o555` (قراءة للجميع) على ملف الوكيل؛ الأداة تعمل بعد خفض الصلاحيات بـ`TOOL_UID/TOOL_GID`، فلا داعي لقراءة الآخرين. منخفض (كشف شيفرة لا أسرار). الإصلاح: مالك `root:TOOL_GID` و`0o550`. |
+
+## تحديث بعد اللقطة (2026-12-27)
+
+**المصدر:** `GET /repos/waslah-app/tools/code-scanning/alerts` مقروء 2026-12-27 على `main` عند `5989182bb31c951276e3c3efa41e749175fcd26b`. جدول اللقطة أعلاه لم يُعدَّل.
+
+| # | الحالة الحية | التغيير | المبرّر |
+| --- | --- | --- | --- |
+| [3](https://github.com/waslah-app/tools/security/code-scanning/3) | `fixed` | إيجابي كاذب ← **حقيقي (منخفض)** | حجّةُ اللقطة افترضت مجلد `tmp/` بصلاحية `0700`، لكن `mkdir` لا يطبّق `mode` على مجلد موجود، وكان الفحص يعيد القراءة بالمسار بعد الإغلاق. أُصلح في [tools#61](https://github.com/waslah-app/tools/pull/61): واصف واحد، و`ensurePrivateTmp()`. |
+| [4](https://github.com/waslah-app/tools/security/code-scanning/4) | `fixed` | حقيقي، بلا تغيير في الحكم | أُصلح في [tools#60](https://github.com/waslah-app/tools/pull/60). |
+| [7](https://github.com/waslah-app/tools/security/code-scanning/7) | `open` | الموقع صار `src/runner/vm/firecracker.ts:548` (كان 530) | الحكم نفسه: إيجابي كاذب. |
+| [8](https://github.com/waslah-app/tools/security/code-scanning/8) | `open` | حقيقي، وطلب الإصلاح مفتوح | [tools#62](https://github.com/waslah-app/tools/pull/62): `root:TOOL_GID` و`0o550` من واصف واحد. |
+
+**الأعداد الحية:** 8 إنذارات، منها 6 مفتوحة (#1 و#2 و#5 و#6 و#7 و#8) و2 `fixed` (#3 و#4). الأحكام بعد التحديث: 3 حقيقية (#3 و#4 و#8)، و3 إيجابية كاذبة (#5 و#6 و#7)، و2 شيفرة اختبار فقط (#1 و#2). لم يُرفض أي إنذار.
