@@ -36,7 +36,7 @@
 
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { accessSync, constants, createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, closeSync, constants, createReadStream, existsSync, fstatSync, openSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { release, tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import type { VMBackend, VMBackendCapability } from './backend.js';
@@ -209,16 +209,34 @@ function defaultDevicePresent(path: string): boolean {
 
 const hex = (digest: string): string => `sha256:${digest}`;
 
-/** Synchronous digest with a (path, size, mtime, inode) cache, for the capability probe only. */
+/**
+ * Synchronous digest with a (dev, inode, link count, size, mtime, ctime) cache, for the capability probe only.
+ *
+ * CodeQL js/file-system-race (#4): the key and the bytes come from one open descriptor, so a path
+ * swapped between the check and the read cannot pair one file's key with another file's digest.
+ * The descriptor is re-checked after the read; a file that changed meanwhile is refused (the
+ * probe reports the asset unreadable, fail-closed) and nothing is cached. The link count catches a
+ * path replaced or unlinked under the descriptor even inside one coarse timestamp tick; a same-size
+ * in-place rewrite inside one tick is not visible to fstat (the per-run sha256FileAsync re-measures).
+ * `afterRead` is a test seam.
+ */
 const probeCache = new Map<string, { key: string; digest: string }>();
-function sha256FileCached(path: string): string {
-  const st = statSync(path);
-  const key = `${st.size}:${st.mtimeMs}:${st.ino}`;
-  const hit = probeCache.get(path);
-  if (hit && hit.key === key) return hit.digest;
-  const digest = hex(createHash('sha256').update(readFileSync(path)).digest('hex'));
-  probeCache.set(path, { key, digest });
-  return digest;
+const statKey = (st: { dev: number; ino: number; nlink: number; size: number; mtimeMs: number; ctimeMs: number }): string =>
+  `${st.dev}:${st.ino}:${st.nlink}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
+export function sha256FileCached(path: string, afterRead?: () => void): string {
+  const fd = openSync(path, 'r');
+  try {
+    const key = statKey(fstatSync(fd));
+    const hit = probeCache.get(path);
+    if (hit && hit.key === key) return hit.digest;
+    const digest = hex(createHash('sha256').update(readFileSync(fd)).digest('hex'));
+    afterRead?.();
+    if (statKey(fstatSync(fd)) !== key) throw new Error(`${path} changed while it was being measured`);
+    probeCache.set(path, { key, digest });
+    return digest;
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /** Streaming digest, re-computed for every execution. */
