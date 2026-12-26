@@ -74,10 +74,16 @@ marker over the locked version).
 
 | Destination | `healthy` requires |
 | --- | --- |
-| WASLA host | root is a real directory (not a symlink), not group/other-writable, owned by the writer uid, a write probe (fsync + read-back) passes, free space ≥ `minFreeBytes` |
+| WASLA host | root is a real directory (not a symlink), not group/other-writable, owned by the writer uid; `<root>/tmp` is a real directory with no group/other bits, owned by the writer uid; a write probe (fsync + read-back on one descriptor) passes; free space ≥ `minFreeBytes` |
 | S3 Object Lock | `GetObjectLockConfiguration` says `Enabled`; versioning `Enabled`; with `bucket-default` retention, a default retention rule exists |
 
 A bucket without Object Lock is reported `down`: it is not this destination.
+
+**Upgrade note (61-L1, CodeQL #3).** Since 2026-12-26 the host destination also checks `<root>/tmp`. A destination
+created earlier may have `tmp/` at 0755 (the old `mkdir(..., 0o700)` did not change an existing directory), and it
+will then report `down` and refuse `put`. Before upgrading, as the destination's user:
+`chmod 700 "$WASLA_EVIDENCE_HOST_ROOT/tmp"` (and check that it is not a symlink and is owned by that user). The store does
+not change it itself: a `tmp/` that is not private is a finding to look at, not to repair silently.
 
 ## 4. Separate keys and permissions
 

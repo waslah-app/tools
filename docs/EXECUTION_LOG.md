@@ -3,6 +3,14 @@
 Newest first. Every entry links the PR and the CI run it was verified by.
 Earlier history (PR #1–#18) is in the git log; this log starts with the VM work.
 
+## 2026-12-26 — evidence-store health probe reads back from its own descriptor; private tmp/ enforced (CodeQL js/file-system-race #3)
+
+- **Finding.** CodeQL #3 at `src/evidence-store/fs-destination.ts` `health()`: the write probe was written through a handle, closed, then re-read by path with `readFile`. A path swapped in between would let the health signal read another file. Also `mkdir(tmp, { mode: 0o700 })` does not apply the mode to a `tmp/` that already exists, and `tmp/` (where `put()` stages bytes before `link(2)`) was never checked.
+- **Change.** One `O_RDWR|O_CREAT|O_EXCL|O_NOFOLLOW` descriptor writes, fsyncs and reads the probe back; `unlink` is in `finally`. New `ensurePrivateTmp()` (used by `health()` and `put()`): `tmp/` must be a real directory (not a symlink), with no group/other bits, owned by the writer uid; otherwise health is `down` and `put` is `failed`.
+- **Evidence.** `tests/evidence-store.test.ts` (+2): the probe passes and leaves `tmp/` empty, and an unwritable `tmp/` is `down` (not thrown); a 0777 `tmp/` and a symlinked `tmp/` give health `down`, `put` `failed`, and nothing is written. With the main version of `fs-destination.ts` the new tmp/ test fails. evidence-store + replication + s3 suites: 64 passed, 15 skipped (S3 needs MinIO). `tsc --noEmit` is clean.
+- **Limit.** Locally, the runner-hardening, sandbox and resources suites fail on main too (RLIMIT_DATA in this sandbox); CI is the reference.
+- **Upgrade (61-L1).** An existing destination with a non-private `tmp/` goes `down` after this change; the one-time `chmod 700 <root>/tmp` is documented in `docs/EVIDENCE_STORAGE.md` §3.
+
 ## 2026-12-26 — probe digest measured from one descriptor (CodeQL js/file-system-race #4)
 
 - **Finding.** CodeQL #4 at `src/runner/vm/firecracker.ts` `sha256FileCached`: `statSync(path)` gave the cache key, then `readFileSync(path)` read the bytes by name. A path swapped between the two could cache one file's key with another file's digest, so a later probe of the first file would be answered from the cache with the wrong digest. Real, per the tools#59 triage; verified here by reading the code.

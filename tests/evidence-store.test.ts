@@ -10,7 +10,7 @@
  * tested against a real S3-compatible server in `evidence-store-s3.test.ts`.
  */
 import { describe, expect, it } from 'vitest';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -156,6 +156,43 @@ describe('WASLA-host filesystem destination', () => {
     expect(loose.checks.find((c) => c.name.includes('group'))?.ok).toBe(false);
     const missing = await new FsEvidenceDestination({ id: 'h', root: join(root, 'nope') }).health();
     expect(missing.status).toBe('down');
+  });
+
+  it('health: write probe reads back through its own descriptor and leaves nothing in tmp/ (CodeQL #3)', async () => {
+    const root = tmp('fs');
+    chmodSync(root, 0o700);
+    const h = await new FsEvidenceDestination({ id: 'h', root }).health();
+    expect(h.checks.find((c) => c.name.startsWith('write probe'))?.ok).toBe(true);
+    expect(readdirSync(join(root, 'tmp'))).toEqual([]);
+    // tmp/ that cannot be written: probe fails closed, reported as a failed check (not thrown).
+    chmodSync(join(root, 'tmp'), 0o500);
+    try {
+      const ro = await new FsEvidenceDestination({ id: 'h', root }).health();
+      if (process.getuid?.() !== 0) {
+        expect(ro.status).toBe('down');
+        expect(ro.checks.find((c) => c.name.startsWith('write probe'))?.ok).toBe(false);
+      }
+    } finally {
+      chmodSync(join(root, 'tmp'), 0o700);
+    }
+  });
+
+  it('tmp/ must be private and not a symlink: health down and put failed otherwise (CodeQL #3)', async () => {
+    const root = tmp('fs');
+    chmodSync(root, 0o700);
+    const d = new FsEvidenceDestination({ id: 'h', root });
+    await d.health();
+    chmodSync(join(root, 'tmp'), 0o777);
+    expect((await d.health()).status).toBe('down');
+    expect((await d.put(obj('p'))).status).toBe('failed');
+    expect(readdirSync(join(root, 'tmp'))).toEqual([]);
+    rmSync(join(root, 'tmp'), { recursive: true });
+    const elsewhere = tmp('fs-elsewhere');
+    chmodSync(elsewhere, 0o700);
+    symlinkSync(elsewhere, join(root, 'tmp'));
+    expect((await d.health()).status).toBe('down');
+    expect((await d.put(obj('q'))).status).toBe('failed');
+    expect(readdirSync(elsewhere)).toEqual([]);
   });
 
   it('a write to an unusable root is `failed`, not thrown and not `stored`', async () => {
