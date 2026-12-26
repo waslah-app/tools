@@ -3,6 +3,14 @@
 Newest first. Every entry links the PR and the CI run it was verified by.
 Earlier history (PR #1–#18) is in the git log; this log starts with the VM work.
 
+## 2026-12-26 — probe digest measured from one descriptor (CodeQL js/file-system-race #4)
+
+- **Finding.** CodeQL #4 at `src/runner/vm/firecracker.ts` `sha256FileCached`: `statSync(path)` gave the cache key, then `readFileSync(path)` read the bytes by name. A path swapped between the two could cache one file's key with another file's digest, so a later probe of the first file would be answered from the cache with the wrong digest. Real, per the tools#59 triage; verified here by reading the code.
+- **Change.** The key and the bytes come from one `openSync` descriptor (`fstatSync`, `readFileSync(fd)`). The key adds `dev`, link count and `ctime`. The descriptor is re-checked after the read; if anything changed, the probe throws (reported as `assets-missing … unreadable`, fail-closed) and caches nothing. `sha256FileAsync` (re-measured for every run) is unchanged.
+- **Evidence.** `tests/runner-probe-digest.test.ts` (3): correct digest and cache hit; a file rewritten during the measurement is refused and not cached; a path renamed over during the measurement is refused, and the next probe measures the new file. 3/3 on five consecutive runs. Mutation: with the post-read check removed, 2 of 3 fail. `typecheck` and `check:docs` pass. Full `vitest run` locally: 578 passed, 98 skipped. `runner-hardening`, `runner-sandbox` and one `runner-resources` case fail locally on main too (the sandbox's `RLIMIT_DATA`), so they are environmental, not this change. CI is the reference.
+- **Limit.** A same-size in-place rewrite inside one coarse kernel timestamp tick is not visible to `fstat`. The pinned-digest comparison and the per-run re-measurement still apply.
+- **Not done.** CodeQL #8 (`guest/rootfs/agent.py` `chmod 0o555`) changes the pinned rootfs digest, and needs a guest image rebuild and re-pin verified on the KVM runner. Separate PR.
+
 ## 2026-12-25 — rate limit keyed by credential, not by socket address (review note 54-I3)
 
 - **Finding (skyosv10-art, LOW, hypothesis).** `rateLimited(req.socket.remoteAddress)`: behind a reverse proxy every consumer shares one window, so one consumer that runs out blocks the others.
