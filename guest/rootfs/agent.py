@@ -332,9 +332,14 @@ def run(job):
     name = os.path.basename(artifact["name"]) or "tool"
     os.makedirs("/run/tool", mode=0o755)
     path = "/run/tool/" + name
-    with open(path, "wb") as handle:
+    # The tool runs as TOOL_UID/TOOL_GID with no supplementary groups: root owns the
+    # artifact and the tool reads and executes it through its group only; nobody else
+    # can read it (CodeQL py/overly-permissive-file #8). One descriptor, no path reuse.
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as handle:
         handle.write(base64.b64decode(artifact["b64"]))
-    os.chmod(path, 0o555)
+        os.fchown(handle.fileno(), 0, TOOL_GID)
+        os.fchmod(handle.fileno(), 0o550)
     measured = sha256_file(path)
     facts = guest_facts()
     base = {"v": 1, "runId": job["runId"], "instanceId": job["instanceId"], "artifactDigest": measured, "guest": facts}
