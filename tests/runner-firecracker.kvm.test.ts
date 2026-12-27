@@ -156,6 +156,8 @@ describe.skipIf(!ready)('firecracker microVM isolation (real KVM)', { timeout: 9
     expect(out.rootWritable).toBe(false);
     expect(out.etcWritable).toBe(false);
     expect(out.uid).toBe(65534);
+    // The artifact: root:TOOL_GID 0550, readable and executable by the tool's group only (CodeQL #8).
+    expect(out.artifact).toEqual({ mode: '0o550', uid: 0, gid: 65534, writable: false });
     expect(out.input).toBe('مرحبا');
     // Resources: what was configured, read back by host cgroup and seen by the guest.
     expect(vm.resources).toMatchObject({ vcpus: 1, memoryMib: 256, guestCpus: 1 });

@@ -25,6 +25,8 @@ for name in os.listdir("/proc"):
         if raw:
             cmdlines.append(raw.replace("\x00", " ").strip())
 
+artifact = os.stat(sys.argv[0])
+
 persist = "/tmp/wasla-persist-probe"
 existed = os.path.exists(persist)
 can_write(persist)
@@ -43,4 +45,5 @@ print(json.dumps({
     "tmpPersisted": existed,
     "cpus": os.cpu_count(),
     "input": inp.get("echo"),
+    "artifact": {"mode": oct(artifact.st_mode & 0o7777), "uid": artifact.st_uid, "gid": artifact.st_gid, "writable": os.access(sys.argv[0], os.W_OK)},
 }))
