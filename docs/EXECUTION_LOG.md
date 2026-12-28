@@ -3,6 +3,13 @@
 Newest first. Every entry links the PR and the CI run it was verified by.
 Earlier history (PR #1–#18) is in the git log; this log starts with the VM work.
 
+## 2026-12-27 — approval-freshness ported from Core as a non-required check (P1-1, R4-G1)
+
+- **Change.** `.github/workflows/approval-freshness.yml` and `approval-freshness-retrigger.yml` ported from `waslah-app/core@fb3a15b5`. A code-owner approval from someone other than the author must be later than the arrival of the current head; a stale approval or CHANGES_REQUESTED fails the check.
+- **Deliberate difference from Core.** A PR with no approval yet passes with a notice: the check measures freshness, not existence (DIR-2026-12-27-07, criterion 4). Policy text: `docs/REVIEW_POLICY.md`.
+- **Not changed.** Ruleset `29195006`, its required checks and `.github/CODEOWNERS` are untouched. Promotion to required is an owner decision (D13).
+- **Evidence.** Local simulation of the run step (7 cases, designed verdicts). The live proof (pass unreviewed → fail after push on an approved head → pass after a fresh approval) is NOT TESTED until it runs on this PR.
+
 ## 2026-12-27 — tool artifact in the guest is root:TOOL_GID 0550 (CodeQL py/overly-permissive-file #8)
 
 - **Finding.** CodeQL #8 at `guest/rootfs/agent.py` `run()`: the reviewed artifact was written to `/run/tool/<name>` and set `0o555`, readable by every uid in the guest. The tool runs as `TOOL_UID/TOOL_GID` (65534) after `setgroups([])`, so world read is not needed. Low: exposure of the artifact's bytes, not of secrets.
