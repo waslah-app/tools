@@ -3,6 +3,12 @@
 Newest first. Every entry links the PR and the CI run it was verified by.
 Earlier history (PR #1–#18) is in the git log; this log starts with the VM work.
 
+## 2026-12-28 — approval-freshness: arrival to this PR, not to GitHub (DIR-09 §3)
+
+- **Limit (FACT, by reading the code).** Arrival was the earliest check suite on the SHA, i.e. when it reached GitHub, not this PR. An approval given after the SHA was pushed elsewhere but before it became this PR's head would pass; the same for a branch reset to an older SHA. Reachability on live GitHub is NOT VERIFIED.
+- **Fix.** Arrival is the latest of that, the latest `pull_request` run of this workflow on the SHA whose `pull_requests[]` lists this PR, and this run itself (which must be a `pull_request` run on the current head; re-runs keep `created_at`). PR isolation added after the review of trust#139. No such run → fail-closed. One extra permission: `actions: read`.
+- **Evidence.** `.github/approval-freshness-selftest.sh` runs the workflow's own `run:` block on a mocked `gh`: 16 cases, four of them two PRs sharing one SHA: `main` 8/16, first fix 12/16, PR-isolated fix 16/16 (FACT, local); `approval-freshness-selftest.yml` runs it in CI. Policy text: `docs/REVIEW_POLICY.md`. Still not required (D13).
+
 ## 2026-12-27 — approval-freshness ported from Core as a non-required check (P1-1, R4-G1)
 
 - **Change.** `.github/workflows/approval-freshness.yml` and `approval-freshness-retrigger.yml` ported from `waslah-app/core@fb3a15b5`. A code-owner approval from someone other than the author must be later than the arrival of the current head; a stale approval or CHANGES_REQUESTED fails the check.
