@@ -3,6 +3,13 @@
 Newest first. Every entry links the PR and the CI run it was verified by.
 Earlier history (PR #1–#18) is in the git log; this log starts with the VM work.
 
+## 2026-12-28 — approval-freshness-retrigger re-runs only this PR's runs (AF-ISO-02)
+
+- **Finding (FACT, #66 on `dda65007`).** Two PRs on one SHA each have a `pull_request` run and an `approval-freshness` check-run. The retrigger re-ran every run on the SHA, so a review on one PR also re-ran the other PR's run, even after that PR was closed.
+- **Fix.** `approval-freshness-retrigger.yml` re-runs only runs whose `pull_requests[]` lists the reviewed PR (number validated as `^[1-9][0-9]*$`). `pull_requests[]` is live, so closed and merged PRs drop out (FACT: the runs of #65 and #66 on `dda65007` return `[]`). `approval-freshness.yml`, ruleset `29195006` and the required checks are unchanged.
+- **Evidence.** `.github/approval-freshness-retrigger-selftest.sh` (7 cases) runs the retrigger's own `run:` block on a mocked `gh`: this fix 7/7, previous 3/7 (FACT, local); `approval-freshness-retrigger-selftest.yml` runs it in CI (not required).
+- **Limit (NOT VERIFIED).** The other PR's last check-run stays on the SHA; which one a ruleset uses is measured in Core (core#213). Policy: `docs/REVIEW_POLICY.md`.
+
 ## 2026-12-28 — approval-freshness: arrival to this PR, not to GitHub (DIR-09 §3)
 
 - **Limit (FACT, by reading the code).** Arrival was the earliest check suite on the SHA, i.e. when it reached GitHub, not this PR. An approval given after the SHA was pushed elsewhere but before it became this PR's head would pass; the same for a branch reset to an older SHA. Reachability on live GitHub is NOT VERIFIED.
